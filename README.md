@@ -38,7 +38,7 @@ cd mcp-redmine
 npm install
 ```
 
-> **Note**: The project includes the `docx` library to support Word report generation scripts located in the `scratch/` folder.
+> **Note**: The project includes the `docx` library, used by the executive report tools and by the local utility scripts (see [Utility Scripts](#utility-scripts-scratch)).
 
 ### 3. Configure environment variables
 
@@ -82,6 +82,8 @@ node server.js
 mcp-redmine/
 ├── server.js            # MCP server entry point
 ├── redmineClient.js     # Reusable Redmine HTTP client
+├── velocity_report.js   # Standalone velocity analysis script (not an MCP tool)
+├── scratch_velocity*.js # Exploratory velocity scripts (not MCP tools)
 ├── Manual de Usuario.docx # User Manual
 ├── tools/
 │   ├── getSprints.js          # List all sprints
@@ -92,7 +94,11 @@ mcp-redmine/
 │   ├── updateIssue.js         # Generic issue update (Standard Fields)
 │   ├── getProjectMembers.js   # Find users in a project
 │   ├── getTimeEntries.js      # Fetch logged time entries & spent hours
-│   ├── generateExecutiveReport.js # Generate Word report (.docx) with activity chart
+│   ├── generateExecutiveReport.js # Legacy all-in-one report tool (not registered in server.js)
+│   ├── getExecutiveReportData.js  # Raw data for AI-synthesized executive reports
+│   ├── compileExecutiveReportDocx.js # Compile synthesized report into .docx
+│   ├── getIssueOptions.js     # List trackers, statuses and priorities with IDs
+│   ├── lookups.js             # Name -> ID resolution (trackers, statuses, priorities) with cache
 │   ├── moveIssueToSprint.js   # Move an issue to a specific sprint
 │   ├── updateIssueStatus.js   # Quickly change issue status/notes
 │   ├── sprintSummary.js       # Sprint stats (todo/doing/done)
@@ -103,7 +109,7 @@ mcp-redmine/
 │   ├── sprint_prediction.js   # Velocity and predictions
 │   ├── sprintAnomalyDetection.js # Bottleneck detection
 │   └── utils.js               # Project/Sprint/Issue resolution logic
-├── scratch/             # Utility & development scripts (not part of the MCP server)
+├── scratch/             # Local-only utility scripts (git-ignored, not in the repository)
 │   ├── generate_general_monthly_doc.js  # Generate monthly Word report
 │   ├── generate_word_report.js          # Generate individual Word reports
 │   ├── generate_unified_word_report.js  # Unified multi-tracker report
@@ -124,14 +130,15 @@ mcp-redmine/
 | `get_current_sprint` | Detect active sprint by date | ✅ Read |
 | `get_sprint_issues` | Get all issues in a sprint (includes Parent Task info) | ✅ Read |
 | `get_backlog` | List issues not assigned to any sprint | ✅ Read |
-| `create_issue` | Create a new Redmine issue | ✅ Create |
+| `create_issue` | Create a new Redmine issue (accepts tracker/priority names; safe on 40x) | ✅ Create |
 | `update_issue` | Update ANY standard field (assignee, priority, dates, etc.) | ✅ Update |
 | `get_project_members` | List project members to find user IDs | ✅ Read |
+| `get_issue_options` | List trackers enabled in a project, plus statuses and priorities, with IDs | ✅ Read |
 | `get_time_entries` | Retrieve spent time entries (logged hours & comments) | ✅ Read |
 | `get_executive_report_data` | Extract raw structured time & journal data for AI report synthesis | ✅ Read |
 | `compile_executive_report_docx` | Compile AI-synthesized report data into Word document (.docx) | ✅ Create/Report |
 | `move_issue_to_sprint` | Move an issue to a specific sprint | ✅ Update |
-| `update_issue_status` | Change status and add notes quickly | ✅ Update |
+| `update_issue_status` | Change status (by name or ID) and add notes quickly | ✅ Update |
 | `sprint_summary` | Aggregate sprint stats by status | ✅ Read |
 | `sprint_health` | Health score + risk analysis | ✅ Read |
 | `plan_sprint` | Suggest backlog items for next sprint | ✅ Read |
@@ -153,6 +160,19 @@ The server uses a smart resolution logic in `utils.js` that:
 - Handles partial sprint name matches (e.g., "13" -> "Sprint 13").
 - Ensures compatibility with Redmine Agile plugin filters (using `agile_sprints` technical filter).
 
+### Names Instead of IDs (Trackers, Statuses, Priorities)
+Nobody needs to know Redmine numeric IDs. `create_issue`, `update_issue` and `update_issue_status` accept **names** in `tracker_id`, `status_id` and `priority_id` (e.g. `"Spike"`, `"Riesgo"`, `"Doing"`, `"High"`):
+- Matching ignores case and accents (`"mitigacion"` = `"Mitigación"`).
+- Trackers are resolved against the trackers **enabled in the project** (`/projects/<id>.json?include=trackers`), falling back to `/trackers.json`.
+- If a name is not found or is ambiguous, the tool returns an error listing the valid options instead of guessing.
+- Numeric IDs keep working exactly as before, with no extra API calls.
+- Lookups are cached while the MCP process runs. Use `get_issue_options` to list what is available.
+
+### Safe Issue Creation on HTTP 40x
+Some Redmine setups answer `HTTP 403/404` to `POST /issues.json` even though the issue **was created**. To avoid duplicates, `create_issue` never retries:
+- On a 40x (except `422` validation errors) it looks up the newest issues of the project and matches by subject (and parent, if given). If found, it returns the issue with a `warning`.
+- If not found, it returns an error with `code: "DO_NOT_RETRY"`, telling the agent to verify with `get_backlog` / `get_sprint_issues` before creating again.
+
 ### Time & Effort Tracking
 The `get_time_entries` tool allows querying spent time logs for a project, specific issue, or team member across custom date ranges (`from` / `to`). It automatically resolves issue titles and calculates aggregate total hours logged.
 
@@ -168,7 +188,7 @@ Creates a new issue with optional sprint assignment and custom fields.
 {
   "project_id": "mi-proyecto",
   "subject": "Implementar módulo de reportes",
-  "tracker_id": 2,
+  "tracker_id": "Feature",
   "description": "Detalles sobre la tarea...",
   "assigned_to_id": 384,
   "estimated_hours": 8,
@@ -185,7 +205,7 @@ Creates a new issue with optional sprint assignment and custom fields.
 Supports updating any of the following fields:
 - `subject`, `description`
 - `assigned_to_id` (Assign developer)
-- `status_id`, `priority_id`, `tracker_id`, `category_id`, `fixed_version_id`
+- `status_id`, `priority_id`, `tracker_id` (name or ID), `category_id`, `fixed_version_id`
 - `estimated_hours`, `done_ratio`
 - `start_date`, `due_date`
 - `sprint_id` (Resolved automatically)
@@ -196,7 +216,8 @@ Supports updating any of the following fields:
 {
   "issue_id": 1234,
   "assigned_to_id": 384,
-  "priority_id": 3,
+  "status_id": "Doing",
+  "priority_id": "High",
   "notes": "Moving this to high priority as per today's sync."
 }
 ```
@@ -269,6 +290,8 @@ This architecture leverages the native LLM intelligence of any MCP client (Claud
 
 ## Utility Scripts (`scratch/`)
 
+> **Local only:** `scratch/` is listed in `.gitignore`, so it is **not** included when you clone the repository.
+
 The `scratch/` folder contains standalone Node.js scripts for development, analysis, and report generation. These scripts are **not part of the MCP server** but complement it:
 
 | Script | Description |
@@ -307,7 +330,20 @@ Automates the creation of consolidated executive Word reports (`.docx`) from Red
 
 ## MCP Client Configuration
 
-Standard MCP configuration applies for Claude Desktop, Cursor, and Antigravity. Refer to the specific client documentation for adding the server via `node server.js`.
+Add the server to your MCP client configuration (Claude Desktop: `claude_desktop_config.json`; Cursor / Antigravity use the same `mcpServers` format):
+
+```json
+{
+  "mcpServers": {
+    "redmine-agile": {
+      "command": "node",
+      "args": ["C:\\path\\to\\mcp-redmine\\server.js"]
+    }
+  }
+}
+```
+
+The server reads `REDMINE_URL` and `REDMINE_API_KEY` from the `.env` file next to `server.js` (you can also pass them in an `"env"` block). **Restart the client** after changing the code or the configuration: the server process loads the code only at startup.
 
 ---
 
