@@ -4,12 +4,15 @@
  * Creates a new issue in a Redmine project.
  */
 
-import { post } from '../redmineClient.js';
+import { get, post } from '../redmineClient.js';
 import { resolveSprintId, resolveProjectData } from './utils.js';
 
 export const definition = {
   name: 'create_issue',
-  description: 'Create a new issue in a Redmine project.',
+  description:
+    'Create a new issue in a Redmine project. IMPORTANT: never call this tool again for the same issue after an error. ' +
+    'Some Redmine instances answer HTTP 40x (e.g. 403/404) even though the issue WAS created; this tool detects that case ' +
+    'and returns the created issue. If it returns do_not_retry: true, verify with get_backlog/get_sprint_issues instead of retrying.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -98,10 +101,27 @@ export async function handler({
     ...(custom_fields && { custom_fields }),
   };
 
-  const data = await post('/issues.json', { issue: issuePayload });
-  const issue = data.issue;
+  let issue;
+  let warning;
+  try {
+    const data = await post('/issues.json', { issue: issuePayload });
+    issue = data.issue;
+  } catch (err) {
+    // Same behavior as the redmine-crear-tareas-rig skill: a 40x on create is expected
+    // in some Redmine setups and the issue IS created. Never retry; recover it instead.
+    if (!(err.statusCode >= 400 && err.statusCode < 500) || err.statusCode === 422) throw err;
+    issue = await findRecentlyCreatedIssue(projectData.id, { subject, parent_issue_id });
+    if (!issue) {
+      err.message += ` (HTTP ${err.statusCode} on create: the issue may have been created anyway. ` +
+        'DO NOT retry create_issue; verify with get_backlog / get_sprint_issues by subject first.)';
+      err.code = 'DO_NOT_RETRY';
+      throw err;
+    }
+    warning = `Redmine answered HTTP ${err.statusCode} on create, but the issue was created (recovered by subject). Do not retry.`;
+  }
 
   return {
+    ...(warning && { warning }),
     success: true,
     issue: {
       id: issue.id,
@@ -114,4 +134,32 @@ export async function handler({
       url: `${process.env.REDMINE_URL}/issues/${issue.id}`,
     },
   };
+}
+
+/**
+ * Looks up the newest issues of the project and returns the one matching subject
+ * (and parent when given). Tracker is not matched: Redmine may store a different one. Retries a few times in case Redmine is slow.
+ */
+async function findRecentlyCreatedIssue(projectId, { subject, parent_issue_id }) {
+  const target = subject.trim().toLowerCase();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 1500));
+    try {
+      const data = await get('/issues.json', {
+        project_id: projectId,
+        status_id: '*',
+        sort: 'id:desc',
+        limit: 25,
+      });
+      const match = (data.issues || []).find(
+        (i) =>
+          i.subject?.trim().toLowerCase() === target &&
+          (!parent_issue_id || i.parent?.id === parent_issue_id)
+      );
+      if (match) return match;
+    } catch {
+      // ignore lookup errors and try again
+    }
+  }
+  return null;
 }
