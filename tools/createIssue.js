@@ -6,6 +6,7 @@
 
 import { get, post } from '../redmineClient.js';
 import { resolveSprintId, resolveProjectData } from './utils.js';
+import { resolveTrackerId, resolvePriorityId } from './lookups.js';
 
 export const definition = {
   name: 'create_issue',
@@ -29,12 +30,14 @@ export const definition = {
         description: 'Detailed description of the issue.',
       },
       tracker_id: {
-        type: 'number',
-        description: 'Tracker ID (e.g. 1=Bug, 2=Feature, 3=Support).',
+        type: ['number', 'string'],
+        description:
+          'Tracker (issue type) of the issue: its name (e.g. "Spike", "Feature", "Riesgo") or numeric ID. ' +
+          'Names are resolved automatically against the trackers enabled in the project; use get_issue_options to list them.',
       },
       priority_id: {
-        type: 'number',
-        description: 'Priority ID (optional, defaults to Normal).',
+        type: ['number', 'string'],
+        description: 'Priority name (e.g. "High") or numeric ID (optional, defaults to Normal).',
       },
       assigned_to_id: {
         type: 'number',
@@ -86,14 +89,16 @@ export async function handler({
   if (!tracker_id) throw new Error('tracker_id is required');
 
   const projectData = await resolveProjectData(project_id);
+  const resolved_tracker_id = await resolveTrackerId(tracker_id, projectData.identifier);
+  const resolved_priority_id = await resolvePriorityId(priority_id);
   const resolved_sprint_id = sprint_id ? await resolveSprintId(sprint_id, projectData.identifier) : undefined;
 
   const issuePayload = {
     project_id: projectData.id,
     subject,
     description,
-    tracker_id,
-    ...(priority_id && { priority_id }),
+    tracker_id: resolved_tracker_id,
+    ...(resolved_priority_id && { priority_id: resolved_priority_id }),
     ...(assigned_to_id && { assigned_to_id }),
     ...(estimated_hours && { estimated_hours }),
     ...(resolved_sprint_id && { sprint_id: resolved_sprint_id }),

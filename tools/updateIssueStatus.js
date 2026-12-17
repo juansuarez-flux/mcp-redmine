@@ -5,6 +5,7 @@
  */
 
 import { put } from '../redmineClient.js';
+import { resolveStatusId } from './lookups.js';
 
 export const definition = {
   name: 'update_issue_status',
@@ -17,9 +18,8 @@ export const definition = {
         description: 'The numeric ID of the issue.',
       },
       status_id: {
-        type: 'number',
-        description:
-          'The numeric status ID. Common defaults: 1=New, 2=In Progress, 3=Resolved, 4=Feedback, 5=Closed, 6=Rejected.',
+        type: ['number', 'string'],
+        description: 'Status name (e.g. "Doing", "Closed") or numeric ID. Names are resolved automatically.',
       },
       notes: {
         type: 'string',
@@ -34,6 +34,7 @@ export async function handler({ issue_id, status_id, notes }) {
   if (!issue_id) throw new Error('issue_id is required');
   if (!status_id) throw new Error('status_id is required');
 
+  status_id = await resolveStatusId(status_id);
   const payload = { status_id };
   if (notes) payload.notes = notes;
 

@@ -36,6 +36,7 @@ import * as getTimeEntries from './tools/getTimeEntries.js';
 import * as generateExecutiveReport from './tools/generateExecutiveReport.js';
 import * as getExecutiveReportData from './tools/getExecutiveReportData.js';
 import * as compileExecutiveReportDocx from './tools/compileExecutiveReportDocx.js';
+import * as getIssueOptions from './tools/getIssueOptions.js';
 
 // New advanced tools
 import * as burndownData from './tools/burndown_data.js';
@@ -64,6 +65,7 @@ const TOOLS = [
   getTimeEntries,
   getExecutiveReportData,
   compileExecutiveReportDocx,
+  getIssueOptions,
 ];
 
 const toolMap = new Map(TOOLS.map((t) => [t.definition.name, t.handler]));
