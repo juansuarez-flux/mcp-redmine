@@ -124,28 +124,47 @@ mcp-redmine/
 
 ## Available Tools
 
-| Tool | Description | Status |
-|------|-------------|--------|
-| `get_sprints` | List all sprints for a project | ✅ Read |
-| `get_current_sprint` | Detect active sprint by date | ✅ Read |
-| `get_sprint_issues` | Get all issues in a sprint (includes Parent Task info) | ✅ Read |
-| `get_backlog` | List issues not assigned to any sprint | ✅ Read |
-| `create_issue` | Create a new Redmine issue (accepts tracker/priority names; safe on 40x) | ✅ Create |
-| `update_issue` | Update ANY standard field (assignee, priority, dates, etc.) | ✅ Update |
-| `get_project_members` | List project members to find user IDs | ✅ Read |
-| `get_issue_options` | List trackers enabled in a project, plus statuses and priorities, with IDs | ✅ Read |
-| `get_time_entries` | Retrieve spent time entries (logged hours & comments) | ✅ Read |
-| `get_executive_report_data` | Extract raw structured time & journal data for AI report synthesis | ✅ Read |
-| `compile_executive_report_docx` | Compile AI-synthesized report data into Word document (.docx) | ✅ Create/Report |
-| `move_issue_to_sprint` | Move an issue to a specific sprint | ✅ Update |
-| `update_issue_status` | Change status (by name or ID) and add notes quickly | ✅ Update |
-| `sprint_summary` | Aggregate sprint stats by status | ✅ Read |
-| `sprint_health` | Health score + risk analysis | ✅ Read |
-| `plan_sprint` | Suggest backlog items for next sprint | ✅ Read |
-| `burndown_data` | Calculate sprint story points | ✅ Read |
-| `developer_workload` | View issue/point load per developer | ✅ Read |
-| `sprint_prediction` | Estimate velocity and completion date | ✅ Read |
-| `sprint_anomaly_detection` | Find unassigned, blocked, or large issues | ✅ Read |
+The server exposes **20 tools**, grouped by purpose. No deletion tools are provided, by design.
+
+### Sprint & Issue Queries
+
+| Tool | Description |
+|------|-------------|
+| `get_sprints` | List all sprints for a project |
+| `get_current_sprint` | Detect the active sprint by date |
+| `get_sprint_issues` | Get all issues in a sprint (includes Parent Task info) |
+| `get_backlog` | List issues not assigned to any sprint (includes Parent Task info) |
+| `get_project_members` | List project members to find user IDs |
+| `get_issue_options` | List trackers (issue types) enabled in a project, plus statuses and priorities, with IDs |
+| `get_time_entries` | Retrieve spent time entries by project, issue or user and date range |
+
+### Create & Update
+
+| Tool | Description |
+|------|-------------|
+| `create_issue` | Create a new issue (accepts tracker/priority names; safe on HTTP 40x) |
+| `update_issue` | Update any standard field (accepts tracker/status/priority names) |
+| `update_issue_status` | Change status by name or ID and add notes |
+| `move_issue_to_sprint` | Move an issue to a specific sprint |
+
+### Agile Analytics
+
+| Tool | Description |
+|------|-------------|
+| `sprint_summary` | Aggregate sprint stats by status (todo/doing/done) |
+| `sprint_health` | Health score + risk analysis |
+| `plan_sprint` | Suggest backlog items for the next sprint |
+| `burndown_data` | Calculate sprint story points |
+| `developer_workload` | View issue/point load per developer |
+| `sprint_prediction` | Estimate velocity and completion date |
+| `sprint_anomaly_detection` | Find unassigned, blocked, or large issues |
+
+### Executive Reports
+
+| Tool | Description |
+|------|-------------|
+| `get_executive_report_data` | Extract raw time & journal data for AI report synthesis |
+| `compile_executive_report_docx` | Compile the AI-synthesized report into a Word document (.docx) with charts |
 
 ---
 
